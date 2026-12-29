@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Usage: ./update.sh /path/to/tf [map-name-pattern ...]   (default: vsh_*)
+set -euo pipefail
+
+[[ $# -ge 1 && -d "$1/maps" ]] || { echo "Usage: $0 /path/to/tf [map pattern ...]" >&2; exit 1; }
+command -v bzip2 >/dev/null || { echo "bzip2 is not installed" >&2; exit 1; }
+tf=$(cd "$1" && pwd); shift
+patterns=("$@"); [[ ${#patterns[@]} -gt 0 ]] || patterns=('vsh_*')
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+max=$((100 * 1024 * 1024))   # GitHub's per-file limit
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+added=0; skipped=0
+
+add() {   # add <content root> <relative path>
+  local src="$1/$2" dest="$2.bz2"
+  if [[ -f "$dest" ]] && bzip2 -dc "$dest" 2>/dev/null | cmp -s - "$src"; then return 0; fi
+  bzip2 -9 -c "$src" > "$tmp"
+  if (( $(stat -c %s "$tmp") > max )); then
+    echo "SKIPPED (over 100 MiB compressed): $2" >&2; skipped=$((skipped + 1)); return 0
+  fi
+  [[ "$2" == "${2,,}" ]] || echo "Note: uppercase letters in path: $2"
+  mkdir -p "$(dirname "$dest")"
+  cp "$tmp" "$dest"; chmod 644 "$dest"
+  echo "Added: $dest"; added=$((added + 1))
+}
+
+# tf/ goes last so its copy wins if a file is in both places.
+for root in "$tf"/custom/*/ "$tf"; do
+  root=${root%/}; [[ -d "$root" ]] || continue
+  for p in "${patterns[@]}"; do
+    [[ -d "$root/maps" ]] || break
+    while IFS= read -r -d '' f; do add "$root" "${f#"$root"/}"
+    done < <(find "$root/maps" -maxdepth 1 -type f -name "${p%.bsp}.bsp" -print0)
+  done
+  for d in materials models sound particles; do
+    [[ -d "$root/$d" ]] || continue
+    while IFS= read -r -d '' f; do add "$root" "${f#"$root"/}"
+    done < <(find "$root/$d" -type f \( -name '*.vmt' -o -name '*.vtf' -o -name '*.mdl' \
+      -o -name '*.vvd' -o -name '*.vtx' -o -name '*.phy' -o -name '*.wav' \
+      -o -name '*.mp3' -o -name '*.pcf' \) -print0)
+  done
+done
+
+total=$(du -sm --exclude=.git . | cut -f1)
+echo "$added added or updated, $skipped skipped, ${total} MB in total"
+(( total < 1000 )) || { echo "Stopped: GitHub Pages sites can't be over 1 GB. Nothing committed." >&2; exit 1; }
+
+for d in maps materials models sound particles; do [[ ! -d $d ]] || git add -- "$d"; done
+if git diff --cached --quiet; then echo "Nothing new to commit."
+else git commit -qm "Update FastDL content"; fi
+[[ -n "${NO_PUSH:-}" ]] || git push -u origin HEAD
