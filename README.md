@@ -15,9 +15,11 @@ sv_allowupload 0
 Run on the game server, from a clone of this repo:
 
 ```bash
-./update.sh /path/to/tf              # maps named vsh_*
-./update.sh /path/to/tf 'vsh_*' 'arena_*'   # choose the map names
+./update.sh /path/to/tf                        # no maps, other content only
+./update.sh /path/to/tf 'vsh_mymap' 'arena_*'  # plus these maps
 ```
+
+Only list custom maps: players already have the ones that ship with TF2.
 
 The script copies those maps, plus loose materials, models, sounds and
 particles, from `tf/` and `tf/custom/*/`. It compresses them to `.bz2`,

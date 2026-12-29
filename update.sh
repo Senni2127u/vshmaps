@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Usage: ./update.sh /path/to/tf [map-name-pattern ...]   (default: vsh_*)
+# Usage: ./update.sh /path/to/tf [map-name-pattern ...]   (no patterns: no maps)
 set -euo pipefail
 
 [[ $# -ge 1 && -d "$1/maps" ]] || { echo "Usage: $0 /path/to/tf [map pattern ...]" >&2; exit 1; }
 command -v bzip2 >/dev/null || { echo "bzip2 is not installed" >&2; exit 1; }
 tf=$(cd "$1" && pwd); shift
-patterns=("$@"); [[ ${#patterns[@]} -gt 0 ]] || patterns=('vsh_*')
+patterns=("$@")
+[[ ${#patterns[@]} -gt 0 ]] || echo "No map names given, so no maps will be uploaded."
+# VSH maps that ship with TF2: players already have them.
+stock=" vsh_distillery vsh_maul vsh_nucleus vsh_outburst vsh_skirmish vsh_tinyrock "
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 max=$((100 * 1024 * 1024))   # GitHub's per-file limit
@@ -30,7 +33,10 @@ for root in "$tf"/custom/*/ "$tf"; do
   root=${root%/}; [[ -d "$root" ]] || continue
   for p in "${patterns[@]}"; do
     [[ -d "$root/maps" ]] || break
-    while IFS= read -r -d '' f; do add "$root" "${f#"$root"/}"
+    while IFS= read -r -d '' f; do
+      name=$(basename "$f" .bsp)
+      if [[ "$stock" == *" $name "* ]]; then echo "Ignored stock map: $name"; continue; fi
+      add "$root" "${f#"$root"/}"
     done < <(find "$root/maps" -maxdepth 1 -type f -name "${p%.bsp}.bsp" -print0)
   done
   for d in materials models sound particles; do
