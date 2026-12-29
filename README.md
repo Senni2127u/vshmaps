@@ -26,4 +26,7 @@ particles, from `tf/` and `tf/custom/*/`. It compresses them to `.bz2`,
 commits and pushes. It never changes the server's own files, and it does not
 read VPKs or remove old files from this repo.
 
+If your login can't read the `tf` folder (normal with AMP), the script asks for
+your sudo password and reads the files that way. Don't run it with `sudo`.
+
 Set `NO_PUSH=1` to commit without pushing.

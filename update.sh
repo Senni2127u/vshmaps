@@ -2,17 +2,36 @@
 # Usage: ./update.sh /path/to/tf [map-name-pattern ...]   (no patterns: no maps)
 set -euo pipefail
 
-[[ $# -ge 1 && -d "$1/maps" ]] || { echo "Usage: $0 /path/to/tf [map pattern ...]" >&2; exit 1; }
+[[ $# -ge 1 ]] || { echo "Usage: $0 /path/to/tf [map pattern ...]" >&2; exit 1; }
 command -v bzip2 >/dev/null || { echo "bzip2 is not installed" >&2; exit 1; }
-tf=$(cd "$1" && pwd); shift
+tf=${1%/}; shift
 patterns=("$@")
 [[ ${#patterns[@]} -gt 0 ]] || echo "No map names given, so no maps will be uploaded."
 # VSH maps that ship with TF2: players already have them.
 stock=" vsh_distillery vsh_maul vsh_nucleus vsh_outburst vsh_skirmish vsh_tinyrock "
+
+stage=""; tmp=""
+trap 'rm -rf "$tmp" "$stage"' EXIT
+if [[ -r "$tf/maps" && -x "$tf/maps" ]]; then
+  tf=$(cd "$tf" && pwd)
+else
+  # AMP's files belong to another user: read them with sudo into a temporary copy.
+  echo "Your login can't read $tf, so sudo will be used to copy from it."
+  sudo -v
+  sudo test -d "$tf/maps" || { echo "No maps folder found in: $tf" >&2; exit 1; }
+  stage=$(mktemp -d "$HOME/.fastdl-stage.XXXXXX")
+  want=(-path "$tf/custom/*" -o -path "$tf/materials/*" -o -path "$tf/models/*"
+        -o -path "$tf/sound/*" -o -path "$tf/particles/*")
+  for p in "${patterns[@]}"; do want+=(-o -path "$tf/maps/${p%.bsp}.bsp"); done
+  sudo find "$tf" -type f ! -name '*.vpk' ! -name '*.cache' \( "${want[@]}" \) -printf '%P\0' \
+    | sudo tar -C "$tf" --null -T - -cf - | tar -C "$stage" --no-same-permissions -xf -
+  chmod -R u+rwX "$stage"
+  tf=$stage
+fi
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 max=$((100 * 1024 * 1024))   # GitHub's per-file limit
-tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+tmp=$(mktemp)
 added=0; skipped=0
 
 add() {   # add <content root> <relative path>
